@@ -80,7 +80,7 @@ The IDs are defined in `msg_id.h`, which is the same in every ECU project.
 Each ECU is a separate MPLAB X project. The folder names end in `.X` so MPLAB X recognizes them as projects.
 
 ```
-CAN-Automotive-Dashboard/
+CAN-Automotive-Dashboard-System/
 ├── ECU1.X/                    # Speed and gear node
 │   ├── ecu1_main.c            # main loop
 │   ├── ecu1_sensor.c/.h       # get_speed(), get_gear_pos()
@@ -126,7 +126,7 @@ CAN-Automotive-Dashboard/
 
 **Steps**
 
-1. Clone the repository: `git clone https://github.com/<your-username>/CAN-Automotive-Dashboard.git`
+1. Clone the repository: `git clone https://github.com/<your-username>/CAN-Automotive-Dashboard-System.git`
 2. In MPLAB X, choose **File > Open Project** and open `ECU1.X`, `ECU2.X` and `ECU3.X`.
 3. Build each project (the hex file is created in `dist/default/production/`).
 4. Program each hex file onto its own PIC18F4580 board.
