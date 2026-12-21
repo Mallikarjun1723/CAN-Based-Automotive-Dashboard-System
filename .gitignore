@@ -1,0 +1,30 @@
+# MPLAB X / XC8 build output
+build/
+dist/
+debug/
+*.o
+*.p1
+*.i
+*.d
+*.elf
+*.hex
+*.hxl
+*.cof
+*.cmf
+*.rlf
+*.sdb
+*.sym
+*.lst
+*.map
+*.mum
+memoryfile.xml
+
+# MPLAB X private (user-specific) settings
+nbproject/private/
+
+# Editor and OS files
+.vscode/
+.DS_Store
+Thumbs.db
+*.bak
+*.orig

@@ -1,0 +1,6 @@
+# Normalise line endings so files look the same on Windows, Linux and macOS
+* text=auto
+*.c   text
+*.h   text
+*.xml text
+Makefile text

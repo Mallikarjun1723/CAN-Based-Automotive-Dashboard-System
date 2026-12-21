@@ -1,17 +1,159 @@
-CAN Based Automotive Dashboard System
+# CAN Based Automotive Dashboard System
 
-The CAN Based Automotive Dashboard System is a multi-ECU embedded project written in C on PIC18 microcontrollers. It simulates how the electronic control units in a modern vehicle share information over a common communication network. In a real car, sensing, control and display functions are handled by separate ECUs, which exchange data over a CAN (Controller Area Network) bus instead of through direct point-to-point wiring. This project reproduces that architecture on a small scale. Each ECU performs a dedicated task and communicates with the others using CAN messages.
+A multi-ECU embedded system written in **embedded C** for the **PIC18F4580** microcontroller. Three ECUs share data over a **CAN (Controller Area Network) bus** to simulate how a vehicle's electronics work together. Two sensor ECUs read driver inputs (speed, gear, RPM, indicators) and transmit them over CAN. A dashboard ECU receives the messages and shows live vehicle data on a 16x2 character LCD.
 
-The system consists of three ECUs connected to the same CAN bus through the CANH and CANL lines. ECU1 and ECU2 act as sensor nodes that transmit data, while ECU3 acts as the dashboard node that receives and displays it. Every signal is assigned its own CAN message ID, which lets the dashboard identify whether an incoming frame carries speed, gear, RPM or indicator information.
+## Overview
 
-ECU1 is responsible for speed and gear sensing. It reads the speed input through an ADC channel, converts the value into a speed reading and transmits it over CAN as a dedicated message. It also reads gear selection through a matrix keypad. The supported gear states are ON, neutral (GN), gears G1 to G5, reverse (GR) and a collision state (C_). One switch shifts the gear up, another shifts it down, and a third triggers the collision condition. ECU1 can also show the current values locally on a character LCD.
+In a real vehicle, sensing, control and display are handled by separate electronic control units that exchange data over a shared bus instead of point-to-point wiring. This project reproduces that architecture on a small scale.
 
-ECU2 handles RPM and indicator sensing. It reads the RPM value from an ADC channel, where a potentiometer simulates engine speed, and packs it into a CAN frame for transmission. It also reads indicator switches from a digital keypad and sends the indicator state over the bus. ECU2 does not drive the dashboard display itself. Its only job is to read inputs and transmit them to the dashboard.
+| ECU | Role | Inputs | Output |
+|-----|------|--------|--------|
+| **ECU1** | Speed and gear sensing | Speed potentiometer (ADC), gear switches (matrix keypad) | Sends speed and gear over CAN |
+| **ECU2** | RPM and indicator sensing | RPM potentiometer (ADC), indicator switches (digital keypad) | Sends RPM and indicator state over CAN |
+| **ECU3** | Dashboard (display) | CAN messages from ECU1 and ECU2 | Shows speed, gear, RPM and indicator on the CLCD |
 
-ECU3 serves as the instrument cluster. It continuously listens to the CAN bus, filters each incoming frame by its message ID, decodes the payload and refreshes the display. The dashboard shows the vehicle speed, the current gear, the engine RPM and the indicator status, and it also reports a collision when ECU1 signals one. Because this cycle of sensing, transmitting, receiving and displaying repeats continuously, the dashboard stays updated in real time as the inputs change.
+## System Architecture
 
-The firmware follows a modular design, with a separate driver for each peripheral. These include ADC, CAN, CLCD, seven-segment display, UART, digital keypad and matrix keypad modules, along with a shared header that defines the CAN message IDs. Each module has its own source and header file, which keeps the code organized, reusable and easy to maintain. The projects are built with the XC8 compiler in MPLAB X, or with a Makefile where one is provided.
+```
+ ┌───────────────────┐                         ┌───────────────────┐
+ │       ECU1        │                         │       ECU2        │
+ │  Speed  +  Gear   │                         │  RPM + Indicator  │
+ │ (ADC + matrix kp) │                         │ (ADC + digital kp)│
+ └─────────┬─────────┘                         └─────────┬─────────┘
+           │              CAN BUS (CANH / CANL)          │
+           └───────────────────┬─────────────────────────┘
+                               │
+                     ┌─────────▼─────────┐
+                     │       ECU3        │
+                     │     Dashboard     │
+                     │  16x2 CLCD output │
+                     │ SPD | GEAR | RPM  │
+                     │       | IND       │
+                     └───────────────────┘
+```
 
-To run the system, each ECU board is flashed with its own firmware and all boards are connected on the CAN bus using CAN transceivers. Turning the potentiometers and pressing the switches then updates the speed, gear, RPM and indicator values on the dashboard.
+## How It Works
 
-The project demonstrates several important embedded systems concepts, including CAN message-based communication, multi-ECU system design, ADC interfacing, keypad scanning and modular firmware development. It also shows how automotive features such as gear logic, indicators and collision handling can be implemented in software. In the future, it can be extended with additional ECUs for fuel level, temperature or door status, along with CAN error handling, UART-based logging of bus traffic and a PC-based CAN monitoring tool.
+1. **Initialization**: each ECU configures its peripherals (ADC, keypad, CAN, and CLCD where used).
+2. **Sensing**: ECU1 reads speed and gear, and ECU2 reads RPM and indicator state.
+3. **Transmission**: each value is converted to ASCII, placed in a CAN frame with its own message ID, and sent on the bus about every 80 ms.
+4. **Reception**: ECU3 reads each incoming frame, identifies it by message ID and decodes the payload.
+5. **Display**: ECU3 writes the value to its field on the LCD. Indicator state is shown as `<--` (left), `-->` (right) or `OFF`.
+
+## CAN Message Map
+
+All frames use standard 11-bit identifiers. The payload is sent as ASCII characters.
+
+| Message | ID | Sent by | Payload | Length |
+|---------|----|---------|---------|--------|
+| Speed | `0x10` | ECU1 | 2 ASCII digits, `00` to `99` | 2 |
+| Gear | `0x20` | ECU1 | 2 characters: `ON`, `GN`, `G1` to `G5`, `GR`, `C_` | 2 |
+| RPM | `0x30` | ECU2 | 4 ASCII digits plus terminator | 5 |
+| Engine temperature | `0x40` | (reserved) | ID defined, not yet implemented | n/a |
+| Indicator | `0x50` | ECU2 | 1 ASCII character: `0` off, `1` left, `2` right | 1 |
+
+The IDs are defined in `msg_id.h`, which is the same in every ECU project.
+
+## Features
+
+- **Speed**: the speed potentiometer is read on ADC channel 4 and scaled to a 0 to 99 value.
+- **Gear position**: states `ON`, `GN` (neutral), `G1` to `G5`, `GR` (reverse) and `C_` (collision). SW1 shifts the gear up, SW2 shifts down and SW3 triggers the collision state. Leaving collision returns to G1.
+- **RPM**: the RPM potentiometer is read on ADC channel 4 and scaled to a value of up to about 5990 RPM.
+- **Indicators**: SW1 selects the left indicator, SW3 selects the right indicator and SW2 turns the indicator off.
+- **Switch handling**: keys use state-change detection, so one press registers once.
+- **Modular drivers**: separate source and header files for ADC, CAN, CLCD, UART, keypads and SSD.
+
+## Hardware
+
+| Item | Details |
+|------|---------|
+| Microcontroller | PIC18F4580 (one per ECU) |
+| Clock | 20 MHz |
+| CAN | PIC18F4580 on-chip ECAN module, TX on RB2 and RX on RB3, with a CAN transceiver and bus wiring |
+| Analog inputs | Potentiometers on ADC channel 4 (speed on ECU1, RPM on ECU2) |
+| ECU1 input | 4x3 matrix keypad on PORTB |
+| ECU2 input | Digital keypad switches on PORTC |
+| ECU3 display | 16x2 character LCD, data on PORTD, control on RC0 to RC2 |
+
+## Project Structure
+
+Each ECU is a separate MPLAB X project. The folder names end in `.X` so MPLAB X recognizes them as projects.
+
+```
+CAN-Automotive-Dashboard/
+├── ECU1.X/                    # Speed and gear node
+│   ├── ecu1_main.c            # main loop
+│   ├── ecu1_sensor.c/.h       # get_speed(), get_gear_pos()
+│   ├── can.c/.h               # CAN init, transmit, receive
+│   ├── adc.c/.h
+│   ├── matrix_keypad.c/.h
+│   ├── clcd.c/.h
+│   ├── uart.c/.h
+│   ├── msg_id.h               # CAN message IDs
+│   └── nbproject/             # MPLAB X project files
+├── ECU2.X/                    # RPM and indicator node
+│   ├── ecu2_main.c            # main loop
+│   ├── ecu2_sensor.c/.h       # get_rpm(), process_indicator()
+│   ├── can.c/.h
+│   ├── adc.c/.h
+│   ├── digital_keypad.c/.h
+│   ├── ssd_display.c/.h
+│   ├── uart.c/.h
+│   ├── msg_id.h
+│   └── nbproject/
+├── ECU3.X/                    # Dashboard node
+│   ├── main.c                 # receive loop and LCD output
+│   ├── can.c/.h
+│   ├── clcd.c/.h
+│   ├── message_handler.c/.h
+│   ├── timer0.c/.h
+│   ├── uart.c/.h
+│   ├── msg_id.h
+│   └── nbproject/
+├── .gitignore
+├── .gitattributes
+├── LICENSE
+└── README.md
+```
+
+## Build and Run
+
+**Requirements**
+
+- MPLAB X IDE
+- XC8 compiler (the projects were built with XC8 v4.00 for the PIC18F4580)
+- A programmer such as PICkit
+
+**Steps**
+
+1. Clone the repository: `git clone https://github.com/<your-username>/CAN-Automotive-Dashboard.git`
+2. In MPLAB X, choose **File > Open Project** and open `ECU1.X`, `ECU2.X` and `ECU3.X`.
+3. Build each project (the hex file is created in `dist/default/production/`).
+4. Program each hex file onto its own PIC18F4580 board.
+5. Connect the three boards on the CAN bus (CANH to CANH, CANL to CANL, with proper bus termination) and power them on.
+6. Turn the potentiometers and press the switches on ECU1 and ECU2. The values update on the ECU3 display.
+
+## Concepts Demonstrated
+
+- CAN bus communication with message-ID-based frames
+- Multi-ECU system design
+- ADC interfacing and value scaling
+- Matrix and digital keypad scanning with state-change detection
+- Character LCD interfacing
+- Modular, reusable embedded C
+
+## Future Improvements
+
+- Implement the engine temperature message (ID `0x40` is already reserved)
+- Add hazard lights to the indicator logic
+- Add CAN error handling and bus-off recovery
+- Log CAN traffic over UART for debugging
+- Add acceptance filters on ECU3 and use the message handler module
+
+## Author
+
+**Mallikarjun Bandai**
+
+## License
+
+This project is released under the MIT License. See [LICENSE](LICENSE) for details.
